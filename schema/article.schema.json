@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "newsrag/article.schema.json",
+  "title": "NewsArticle",
+  "description": "One newspaper article. This is the contract between the extraction layer (scraper / PDF / OCR) and the RAG system. Any source must emit records in exactly this shape.",
+  "type": "object",
+  "required": ["article_id", "newspaper", "publication_date", "headline", "article_text"],
+  "properties": {
+    "article_id":       {"type": "string", "description": "Stable unique id. Convention: <PAPER>-<YYYY-MM-DD>-p<page>-<nn>."},
+    "newspaper":        {"type": "string", "description": "Name of the newspaper."},
+    "edition":          {"type": ["string", "null"], "description": "City / regional edition."},
+    "publication_date": {"type": "string", "format": "date", "description": "Date the paper was printed (YYYY-MM-DD)."},
+    "event_date":       {"type": ["string", "null"], "format": "date", "description": "Date the reported thing happened, if known. Kept separate from publication_date on purpose."},
+    "page_number":      {"type": ["integer", "null"], "minimum": 1},
+    "section":          {"type": ["string", "null"], "description": "Front Page, City, Business, Sports, ..."},
+    "headline":         {"type": "string"},
+    "subheadline":      {"type": ["string", "null"]},
+    "byline":           {"type": ["string", "null"], "description": "Reporter or wire agency."},
+    "article_text":     {"type": "string", "description": "Full body text. Paragraphs separated by blank lines."},
+    "url":              {"type": ["string", "null"], "description": "Online URL, if any."},
+    "language":         {"type": "string", "default": "en"},
+    "source_type":      {"type": "string", "enum": ["sample", "web", "epaper_pdf", "scan_ocr"], "description": "How the article was obtained."},
+    "extra":            {"type": "object", "description": "Free-form extraction metadata (OCR confidence, image paths, column bbox, ...)."}
+  },
+  "additionalProperties": false
+}

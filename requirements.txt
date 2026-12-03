@@ -1,0 +1,6 @@
+google-genai>=1.0
+numpy>=1.26
+python-dotenv>=1.0
+fastapi>=0.110
+uvicorn>=0.29
+pytest>=8.0

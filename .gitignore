@@ -1,0 +1,17 @@
+# secrets
+.env
+
+# environments / caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# local databases (rebuild with `python -m newsrag ingest`)
+data/*.db
+data/*.db-journal
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

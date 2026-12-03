@@ -1,0 +1,39 @@
+{
+  "description": "Ground truth for the sample corpus, used only by `python -m newsrag eval`. Real data will NOT have these labels.",
+  "events": {
+    "TR-2026-11-18-p7-01": "kalpa2_mission",
+    "CP-2026-11-25-p8-01": "kalpa2_mission",
+    "ML-2026-11-28-p1-01": "kalpa2_mission",
+    "TR-2026-12-01-p9-01": "kalpa2_mission",
+
+    "CP-2026-11-19-p4-01": "ghar_sathi_housing",
+    "ML-2026-11-30-p5-01": "ghar_sathi_housing",
+
+    "ML-2026-11-20-p1-01": "metro_fare_hike",
+    "TR-2026-11-20-p3-01": "metro_fare_hike",
+    "CP-2026-11-20-p5-01": "metro_fare_hike",
+    "TR-2026-11-21-p2-01": "metro_fare_hike",
+    "CP-2026-11-23-p3-01": "metro_fare_hike",
+    "ML-2026-11-26-p4-01": "metro_fare_hike",
+    "TR-2026-12-02-p3-01": "metro_fare_hike",
+
+    "ML-2026-11-22-p2-01": "cyclone_nisha",
+    "TR-2026-11-25-p1-01": "cyclone_nisha",
+    "CP-2026-11-27-p3-01": "cyclone_nisha",
+
+    "ML-2026-11-23-p1-01": "lakeview_bridge_collapse",
+    "CP-2026-11-23-p1-01": "lakeview_bridge_collapse",
+    "TR-2026-11-24-p1-01": "lakeview_bridge_collapse",
+    "ML-2026-11-27-p6-01": "lakeview_bridge_collapse",
+    "CP-2026-12-02-p1-01": "lakeview_bridge_collapse",
+
+    "ML-2026-11-21-p9-01": "navapur_textiles_results",
+    "TR-2026-11-29-p12-01": "state_t20_final"
+  },
+  "duplicates": {
+    "CP-2026-11-20-p5-01": "TR-2026-11-20-p3-01"
+  },
+  "expected_event_relations": [
+    ["kalpa2_mission", "cyclone_nisha", "launch postponed because of the cyclone"]
+  ]
+}
