@@ -30,7 +30,8 @@ def build_context(result: RetrievalResult) -> str:
         a = e.article
         dev = f"development #{e.development_seq}" if e.development_seq else "development ?"
         also = f" | also printed in: {', '.join(e.duplicates)}" if e.duplicates else ""
-        lines.append(f"[S{i}] {a.newspaper} | printed {a.publication_date} | page {a.page_number or '-'} | "
+        happened = f" | happened {e.happened}" if e.happened else ""
+        lines.append(f"[S{i}] {a.newspaper} | printed {a.publication_date}{happened} | page {a.page_number or '-'} | "
                      f"story {e.event_id}, {dev}{also}\nHEADLINE: {a.headline}\n{a.article_text}\n")
     return "\n".join(lines)
 

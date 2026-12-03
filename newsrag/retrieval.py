@@ -50,6 +50,7 @@ class Evidence:
     development_label: str | None
     score: float
     duplicates: list[str] = field(default_factory=list)
+    happened: str | None = None   # best known event date (source field or LLM-extracted)
 
 
 @dataclass
@@ -212,22 +213,35 @@ class Retriever:
             if dated or plan.intent == "date_specific":
                 hits = dated
 
-        # event resolution: an event's score is driven by its best hits
-        ev_scores: dict[str, float] = defaultdict(float)
+        # event resolution: best hit + a little for the second best. Summing all hits would let a
+        # big story with many weak matches outvote a small story with one strong match.
+        per_event: dict[str, list[float]] = defaultdict(list)
         hit_score = dict(hits)
-        for rank, (aid, s) in enumerate(hits):
+        for aid, s in hits:
             ev = self.links.get(aid, {}).get("event_id")
             if ev:
-                ev_scores[ev] += s * (1.0 if rank < 5 else 0.5)
+                per_event[ev].append(s)
+        ev_scores = {ev: ss[0] + 0.3 * (ss[1] if len(ss) > 1 else 0.0) for ev, ss in per_event.items()}
         ranked = sorted(ev_scores.items(), key=lambda x: -x[1])
         if not ranked:
             return RetrievalResult(plan, [], [], [])
         top = ranked[0][1]
-        n_events = 1 if plan.intent in ("fact", "latest", "compare_first_last") else 3
-        chosen = [e for e, s in ranked[:n_events] if s >= SECONDARY_EVENT_RATIO * top]
-        if n_events > 1:
+        # with an LLM choosing the stories, every intent may span several; offline, single-answer
+        # intents stick to the best story
+        single = plan.intent in ("fact", "latest", "compare_first_last")
+        n_events = 1 if single and not llm.available() else 3
+        named = self._events_naming(plan.question) if n_events > 1 else []
+        chosen = None
+        if llm.available():
+            # RRF scores are rank-based, so they can't tell "relevant" from "least irrelevant".
+            # Let the LLM pick among the top candidate stories (plus stories that name an entity
+            # from the question).
+            candidates = list(dict.fromkeys([e for e, _ in ranked[:5]] + named))
+            chosen = self._llm_pick_events(plan, candidates, n_events)
+        if not chosen:
+            chosen = [e for e, s in ranked[:n_events] if s >= SECONDARY_EVENT_RATIO * top]
             # entity-driven expansion: "tell me about <person>" should cover every story they are in
-            for ev in self._events_naming(plan.question):
+            for ev in named:
                 if ev not in chosen and len(chosen) < n_events:
                     chosen.append(ev)
 
@@ -241,6 +255,27 @@ class Retriever:
         events = [self.db.event(e) for e in chosen]
         related = [r for e in chosen for r in self.db.relations(e)]
         return RetrievalResult(plan, events, evidence, related)
+
+    def _llm_pick_events(self, plan: QueryPlan, candidates: list[str], max_events: int) -> list[str]:
+        lines = []
+        for eid in candidates:
+            ev = self.db.event(eid)
+            names = ", ".join(e for e, _ in sorted(ev["entities"].items(), key=lambda x: -x[1])[:10])
+            lines.append(f"{eid} ({ev['first_date']} to {ev['last_date']}): {ev['title']}. "
+                         f"{ev.get('summary') or ''} [Key names: {names}]")
+        prompt = (
+            f"Question about a newspaper archive: {plan.question}\n\nCandidate stories:\n" + "\n".join(lines) +
+            f"\n\nWhich stories are needed to answer the question? Pick at most {max_events}, most relevant "
+            "first. Include a second story only if the question is about it too (for example a person who "
+            "appears in both, or a cause/consequence the question asks about). "
+            'Answer JSON: {"events": ["E...."]}'
+        )
+        try:
+            picked = llm.generate_json(prompt).get("events") or []
+            return [e for e in picked if e in candidates][:max_events]
+        except Exception as exc:  # noqa: BLE001
+            log.warning("LLM event selection failed (%s); using scores", exc)
+            return []
 
     def _events_naming(self, question: str) -> list[str]:
         q = " " + re.sub(r"[^a-z0-9\- ]", " ", question.lower()) + " "
@@ -274,7 +309,8 @@ class Retriever:
         dev = self.dev_info.get(link.get("development_id"), {})
         dups = [x for x, l in self.links.items() if l.get("duplicate_of") == aid]
         return Evidence(self.articles[aid], link.get("event_id"), link.get("development_id"), dev.get("seq"),
-                        dev.get("label"), score, [self.articles[d].citation() for d in dups])
+                        dev.get("label"), score, [self.articles[d].citation() for d in dups],
+                        self.analysis_dates.get(aid) or self.articles[aid].event_date)
 
     def _select(self, event_id: str, aids: list[str], plan: QueryPlan, hit_score: dict) -> list[Evidence]:
         # duplicates are folded into their original ("also printed in ...")
@@ -288,8 +324,8 @@ class Retriever:
         devs = sorted(by_dev.values(), key=lambda g: (g[0].development_seq or 0))
         if plan.intent == "latest":
             return devs[-1] + (devs[-2][:1] if len(devs) > 1 else [])
-        if plan.intent == "compare_first_last":
-            return devs[0] + (devs[-1] if len(devs) > 1 else [])
+        # compare_first_last keeps the whole timeline: the "final" version of something is often
+        # a middle development (a revision), not the last article (e.g. its aftermath)
         if plan.intent == "fact":
             return sorted(evs, key=lambda e: -e.score)[:4]
         return evs  # overview / timeline / compare_sources / date_specific: everything, ordered later

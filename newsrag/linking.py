@@ -34,7 +34,8 @@ OFFLINE_GREY_ACCEPT = 0.34   # offline: accept grey-zone matches above this
 MIN_SEMANTIC = 0.05
 STRONG_ENTITY = 0.85
 SAME_DEVELOPMENT_DAYS = 1
-SAME_DEVELOPMENT_SIM = 0.25
+SAME_DEVELOPMENT_SIM = 0.25    # below this: always a new development
+SAME_DEVELOPMENT_SURE = 0.85   # above this: same development without asking the LLM
 ENTITY_SATURATION = 2.0     # shared IDF weight at which entity evidence is ~63%
 COMMON_ENTITY_SHARE = 0.4    # entities in >40% of articles (e.g. the city name) carry no signal
 
@@ -180,6 +181,22 @@ class Linker:
             log.warning("LLM verification failed (%s); treating as new event", exc)
             return False
 
+    def _llm_same_development(self, dev: dict, art: Article, analysis: dict) -> bool:
+        prompt = (
+            f"Existing development of a news story ({dev['date']}): {dev['label']}\n\n"
+            f"New article (printed {art.publication_date}): {art.headline}\n"
+            f"What it reports: {analysis.get('what_happened') or ''}\n\n"
+            "Does the new article report the SAME development (the same happening, possibly with "
+            "different details or numbers), or a NEW development (a later step: a reaction, protest, "
+            "inquiry, revision, decision, outcome)? "
+            'Answer JSON: {"same_development": true|false}'
+        )
+        try:
+            return bool(llm.generate_json(prompt).get("same_development"))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("LLM development check failed (%s); treating as new development", exc)
+            return False
+
     def _assign_development(self, event_id: str, art: Article, analysis: dict, vec: np.ndarray, when: str) -> str:
         for dev in self.db.developments(event_id):
             if _days(dev["date"], when) > SAME_DEVELOPMENT_DAYS:
@@ -187,7 +204,13 @@ class Linker:
             member_ids = [r[0] for r in self.db.conn.execute(
                 "SELECT article_id FROM article_links WHERE development_id=?", (dev["development_id"],))]
             sims = [self.adjusted_sim(float(vec @ self.db.analysis(m)["embedding"])) for m in member_ids]
-            if sims and max(sims) >= SAME_DEVELOPMENT_SIM:
+            if not sims or max(sims) < SAME_DEVELOPMENT_SIM:
+                continue
+            # Similarity alone can't separate "a second report of the same happening" from
+            # "the next step a day later" (Gemini vectors put both at 0.5-0.8). Without an LLM
+            # the threshold decides; with one, only near-identical coverage skips the check.
+            if not llm.available() or max(sims) >= SAME_DEVELOPMENT_SURE or \
+                    self._llm_same_development(dev, art, analysis):
                 return dev["development_id"]
         dev_id = self.db.next_id("D", "developments", "development_id")
         self.db.insert_development({"development_id": dev_id, "event_id": event_id, "seq": 0, "date": when,

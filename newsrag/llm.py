@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import threading
+from collections import deque
 import time
 
 from .config import settings
@@ -22,17 +23,25 @@ class LLMUnavailable(RuntimeError):
 
 
 class _RateLimiter:
+    """Sliding 60-second window: at most `per_minute` calls in any minute. Short bursts
+    (the 3 calls behind one question) go through immediately; long runs (ingesting
+    hundreds of articles) are paced to the quota."""
+
     def __init__(self, per_minute: int):
-        self.interval = 60.0 / max(per_minute, 1)
-        self._next = 0.0
+        self.per_minute = max(per_minute, 1)
+        self._calls: deque[float] = deque()
         self._lock = threading.Lock()
 
     def wait(self) -> None:
         with self._lock:
-            now = time.monotonic()
-            if now < self._next:
-                time.sleep(self._next - now)
-            self._next = max(now, self._next) + self.interval
+            while True:
+                now = time.monotonic()
+                while self._calls and now - self._calls[0] >= 60:
+                    self._calls.popleft()
+                if len(self._calls) < self.per_minute:
+                    self._calls.append(now)
+                    return
+                time.sleep(60 - (now - self._calls[0]) + 0.05)
 
 
 _client = None

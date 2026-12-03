@@ -29,7 +29,7 @@ cp .env.example .env            # paste your free key from https://aistudio.goog
 .venv/bin/python -m newsrag ask "How did the metro fare hike story develop?"
 .venv/bin/python -m newsrag eval            # linking quality vs. sample ground truth
 .venv/bin/python -m pytest -q               # offline tests
-.venv/bin/python -m newsrag serve           # HTTP API, docs at http://127.0.0.1:8000/docs
+.venv/bin/python -m newsrag serve           # web app at http://127.0.0.1:8000 (API docs at /docs)
 ```
 
 Vectors from different embedders can't be mixed. If you add a key after ingesting offline,
@@ -93,11 +93,13 @@ Article ─► store ─► extract (Gemini JSON: entities, event_type, what_hap
                                gate: shared names but different subject matter → not the same event
                              ≥0.42 attach | 0.25–0.42 Gemini verifies | else new event
                            which development? same ±1 day and similar → same, else new timeline step
+                               (Gemini settles the borderline cases: second report vs next step)
                  ─► per batch: event titles/summaries (Gemini), event relations
 
 Question ─► plan (Gemini JSON: intent, as_of, date range, papers, search rewrite)
          ─► hybrid search over chunks: BM25 + dense, fused by Reciprocal Rank Fusion
-         ─► resolve events ─► expand to the event's articles (time filters applied)
+         ─► resolve events (Gemini picks the relevant stories from the top candidates;
+             offline: best-hit score) ─► expand to the event's articles (time filters applied)
          ─► select by intent ─► fold duplicates ("also printed in") ─► chronological context
          ─► Gemini answer with [S#] citations, conflict and as-of rules
 ```
@@ -106,11 +108,28 @@ Code map: `models.py` (contract), `sources/` (inputs), `extract.py`, `linking.py
 `retrieval.py`, `answer.py`, `db.py` (SQLite), `llm.py` (Gemini + rate limit/retries),
 `embeddings.py`, `cli.py`, `api.py`.
 
+## Web app
+
+`python -m newsrag serve` opens a monochrome, Apple-style web app at http://127.0.0.1:8000:
+
+- **Ask**: answers with clickable citations, the sources, and the stories used
+- **Stories**: every event with status, dates and summary
+- **Story**: the timeline of developments, the article in each paper, wire copies and related stories
+- **Article reader**: the full article with print date vs. event date
+
+It follows the system's light/dark mode. Plain HTML/CSS/JS, no build step.
+
+## Documentation
+
+[`docs/DOCUMENTATION.md`](docs/DOCUMENTATION.md) covers every component in depth: the data contract,
+storage (SQLite and why), the Gemini layer, embeddings, the event-linking algorithm with its numbers,
+retrieval, the API, the UI, configuration, evaluation, scaling and design decisions.
+
 ## Known limits / next steps
 
-- The thresholds were tuned on the 23-article sample with **offline** heuristics. Offline linking
-  scores 1.00 on that sample, but it has not been checked with real Gemini output or real
-  newspapers. Re-run `eval` after adding a key, and build a bigger labelled set from real papers.
+- Event linking scores 1.00 on the 23-article sample both offline and with `gemini-3.5-flash-lite`.
+  The thresholds were tuned on this same sample, so treat that number as optimistic. It hasn't been
+  checked on real newspapers yet; build a bigger labelled set from real papers and re-run `eval`.
 - Duplicate detection compares against every article in the window. At scale, switch to MinHash/LSH.
 - Search is brute force in memory. Past ~100k chunks, move vectors to Qdrant/pgvector and BM25 to
   Elasticsearch/Postgres FTS. SQLite tables map directly onto PostgreSQL.
